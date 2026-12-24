@@ -40,7 +40,6 @@ tablet: "yt" app (C + cairo)                   server: brisa-yt container (Pytho
 | `servidor/` | Docker server (Python + yt-dlp + ffmpeg), example `docker-compose.exemplo.yml`, yt-dlp updater, Docker firewall rules |
 | `cliente/` | `yt` app for the tablet (C + cairo); playback goes through the Brisa Videos app |
 | `loja/` | Brisa store recipe |
-| `docs/` | design notes (in Portuguese) |
 
 Setup: copy `servidor/docker-compose.exemplo.yml` to `docker-compose.yml`, put `YT_TOKEN=<long random text>` in
 `/etc/brisa-yt/yt.env` (root, 600), open TCP 8097 only between the tablet and the server, and run
@@ -51,8 +50,8 @@ Setup: copy `servidor/docker-compose.exemplo.yml` to `docker-compose.yml`, put `
 
 Brisa OS was built and tested on **one specific device**. Other hardware needs adapting (the DTS, U-Boot, drivers
 and touch calibration are this tablet's), but the interface, the store and the apps do not depend on it: see
-[which tablets are most likely to work](https://github.com/Brisa-OS/brisa-os/blob/main/docs/en/compatibility.md) and
-[how to port it](https://github.com/Brisa-OS/brisa-os/blob/main/docs/en/porting.md).
+[which tablets are most likely to work](https://github.com/Brisa-OS/brisa-os/blob/main/GUIDE.en.md#compatibility) and
+[how to port it](https://github.com/Brisa-OS/brisa-os/blob/main/GUIDE.en.md#porting-to-another-tablet).
 
 | Item | Part |
 |---|---|
@@ -68,7 +67,7 @@ and touch calibration are this tablet's), but the interface, the store and the a
 | Buttons | Power, Volume −/+, Home (LRADC) |
 | Ports | micro-USB OTG (also used in FEL mode for flashing), microSD, DC charger, headphones |
 
-Details, board photos and the reverse-engineering diary (in Portuguese): [`docs/01-hardware.md`](https://github.com/Brisa-OS/brisa-os/blob/main/docs/01-hardware.md).
+More (compatibility, porting, NAND, writing apps): [Brisa OS guide](https://github.com/Brisa-OS/brisa-os/blob/main/GUIDE.en.md).
 
 ## Authors
 
