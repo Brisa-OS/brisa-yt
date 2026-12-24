@@ -1,0 +1,37 @@
+# Brisa YT — exemplo de docker-compose para o servidor (copie para docker-compose.yml e ajuste).
+# Token FORA do repositório: /etc/brisa-yt/yt.env com a linha YT_TOKEN=<um texto aleatório longo> (root, 600).
+# Firewall: libere a porta 8097 só para o tablet (no firewall da sua rede e no firewall-docker.sh, cadeia DOCKER-USER).
+# Conta do YouTube: opcional. Sem nada, funciona anônimo. Para usar a sua conta, coloque um cookies.txt (formato
+# Netscape, o do yt-dlp) no volume de dados (/dados/cookies.txt).
+services:
+  brisa-yt:
+    image: brisa-yt-servidor:0.3
+    build: .
+    container_name: brisa-yt
+    restart: unless-stopped
+    env_file: /etc/brisa-yt/yt.env
+    environment:
+      YT_ESCUTA: "0.0.0.0:8097"
+    ports:
+      - "8097:8097"
+    networks:
+      yt:
+        ipv4_address: 172.31.0.10
+    volumes:
+      - dados:/dados
+    mem_limit: 1g
+    cpus: 4
+    security_opt:
+      - no-new-privileges:true
+    logging:
+      driver: json-file
+      options: { max-size: "10m", max-file: "3" }
+volumes:
+  dados:
+    name: brisa-yt-dados
+networks:
+  yt:
+    name: brisa-yt_yt
+    ipam:
+      config:
+        - subnet: 172.31.0.0/24
