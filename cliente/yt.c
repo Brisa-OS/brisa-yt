@@ -10,6 +10,9 @@
  *      "continuar de onde parei" (barra vermelha na miniatura), decodificar na CPU, qualidade nas Configurações.
  * Configuração: /mnt/sd/yt.conf (servidor=http://IP:8097  token=...), 600. Opções: estacao.conf (yt_*).
  * A rede roda numa thread (a tela nunca espera o servidor); X só na thread principal.
+ * 0.5 (24/12, F6b do docs/36): texto responsivo (EST_TEXTO_RESPONSIVO: abrevia/"…" em vez de encolher), retrato próprio
+ *      (abas, botão do canal, Configurações em uma coluna, painel da conta que cresce) e prévia sem X nem rede:
+ *      YT_PNG=arq YT_W/YT_H YT_TELA=inicio|meus|favs|favsvazio|busca|canal|hist|campo|conf|conta|semservidor.
  */
 #include <X11/Xlib.h>
 #include <X11/Xutil.h>
@@ -351,7 +354,17 @@ static void titulo2(const char *s, double x, double y, double maxw, double tam) 
         }
         snprintf(l[1], sizeof l[1], "%.236s", t);
     }
-    for (int i = 0; i < 2; i++) if (l[i][0]) { cairo_move_to(cr, x, y + i * (tam + 5) * EST_FONTE); cairo_show_text(cr, l[i]); }
+    for (int i = 0; i < 2; i++) if (l[i][0]) {
+        cairo_text_extents_t te; cairo_text_extents(cr, l[i], &te); int cortou = 0;
+        if (te.x_advance > maxw) {   /* F6b: palavra sozinha maior que a linha (URL, nome colado): "…" */
+            size_t n = strlen(l[i]); char t[250];
+            do { n = est_utf8_volta(l[i], n); snprintf(t, sizeof t, "%.*s…", (int)n, l[i]); cairo_text_extents(cr, t, &te); } while (te.x_advance > maxw && n > 1);
+            snprintf(l[i], sizeof l[i], "%.236s", t); cortou = 1;
+        }
+        size_t k = strlen(l[i]); if (k >= 3 && !strcmp(l[i] + k - 3, "…")) cortou = 1;
+        cairo_move_to(cr, x, y + i * (tam + 5) * EST_FONTE); cairo_show_text(cr, l[i]); cairo_new_path(cr);
+        if (est_tlog_ok) est_tlog(cr, l[i], x, y + i * (tam + 5) * EST_FONTE, te.x_advance, tam * EST_FONTE, cortou, 0, est_piso(tam * EST_FONTE));
+    }
 }
 static void numero_curto(long n, char *o, size_t on) {   /* 1360000 → "1,4 mi" */
     if (n >= 1000000) snprintf(o, on, "%.1f mi", n / 1e6); else if (n >= 1000) snprintf(o, on, "%.0f mil", n / 1e3); else snprintf(o, on, "%ld", n);
@@ -371,8 +384,11 @@ static void desenha_conf(void) {
     est_cartao(cr, mx, py, mw, ph, 0);
     est_cor(cr, T.texto, 1); est_texto(cr, "Configurações do Brisa YT", mx + 18, py + 32, 17, 1, 0, mw - 200);
     est_pilula(cr, mx + mw - 18 - 130, py + 10, 130, 40, "Pronto", T.destaque, 0, 14); zona(mx + mw - 18 - 130, py + 6, 130, 48, 950);
-    double cw = (mw - 36 - 12) / 2, c0 = mx + 18, c1 = c0 + cw + 12, r0 = py + 58, rh = (ph - 66) / 5; if (rh > 70) rh = 70;
-    for (int col = 0; col < 2; col++) { est_cor(cr, T.escuro ? "#0e151d" : "#eef3f8", T.escuro ? 0.6 : 0.8); est_ret(cr, col ? c1 : c0, r0, cw, rh * 5, 12); cairo_fill(cr); }
+    /* F6b: no retrato (janela estreita) as duas colunas viram uma só: chaves em cima, escolhas embaixo */
+    int uma = W < 640;
+    double cw = uma ? mw - 36 : (mw - 36 - 12) / 2, c0 = mx + 18, r0 = py + 58, rh = uma ? (ph - 66 - 24) / 10 : (ph - 66) / 5; if (rh > 70) rh = 70;
+    double c1 = uma ? c0 : c0 + cw + 12, r1 = uma ? r0 + 5 * rh + 6 : r0;   /* r1: topo da coluna das escolhas */
+    for (int col = 0; col < 2; col++) { est_cor(cr, T.escuro ? "#0e151d" : "#eef3f8", T.escuro ? 0.6 : 0.8); est_ret(cr, col ? c1 : c0, col ? r1 : r0, cw, rh * 5, 12); cairo_fill(cr); }
     static const char *ROT[5] = {"Dois toques para abrir", "Continuar de onde parei", "Mostrar Shorts", "Guardar histórico", "Decodificar na CPU"};
     static const char *SUB[5] = {"o 1º toque marca, o 2º abre", "volta ao ponto em que parou", "vídeos curtos (até 1 min)",
                                  "lembra o que já foi assistido", "sem o VPU (mais lento; teste)"};
@@ -386,6 +402,7 @@ static void desenha_conf(void) {
     }
     /* coluna da direita */
     double x0 = c1 + 14, lw = cw - 28;
+    r0 = r1;
     est_cor(cr, T.texto, 1); est_texto(cr, "Qualidade do vídeo", x0, r0 + 22, 14, 1, 0, lw);
     static const int Q[5] = {180, 240, 360, 480, 720}; double pw = (lw - 4 * 6) / 5;
     for (int k = 0; k < 5; k++) {
@@ -411,23 +428,33 @@ static void desenha_conf(void) {
     est_pilula(cr, x0 + pw + 6, y5, pw, 36, logado ? "Conta: conectada" : "Conta: entrar…", logado ? T.ok : "#5b7894", 0, 12); zona(x0 + pw + 6, y5 - 4, pw, 44, 991);
     est_cor(cr, T.texto2, 1);
     char info[200]; snprintf(info, sizeof info, "Servidor %s:%s  ·  Brisa YT 0.4", srv_host, srv_porta);
-    est_texto(cr, info, c0 + 14, ph - 2, 10.5, 0, 0, cw);
+    est_texto(cr, info, c0 + 14, ph - 2, 10.5, 0, 0, cw - 28);
     if (conf_aberta == 2) {   /* login "B": entra uma vez no navegador do servidor (Tela Remota) */
-        double bw = W - 80, bh = 250, bx = 40, by = (H - bh) / 2;
-        est_cor(cr, "#000000", 0.35); cairo_paint(cr); zonas_limpa();
-        est_cartao(cr, bx, by, bw, bh, 0);
-        est_cor(cr, T.texto, 1); est_texto(cr, logado ? "Sair da conta do YouTube" : "Entrar na conta do YouTube", bx + 20, by + 34, 16, 1, 0, bw - 40);
-        est_cor(cr, T.texto2, 1);
-        {   /* 18/12: o Brisa YT tem login próprio (independente da Tela Remota), feito pelo computador */
-            static const char *L[5] = {"A conta é ligada pelo computador, com teclado e mouse de verdade:",
+        /* F6b: cada parágrafo que não cabe quebra em linhas; o cartão cresce (antes: 250 fixos, e o estado da conta
+           encostava na 5ª linha) */
+        static const char *L[5] = {"A conta é ligada pelo computador, com teclado e mouse de verdade:",
                                        "  scripts/yt-login.sh          (abre a página de login do Google numa janela)",
                                        "  scripts/yt-login.sh https://accounts.google.com/Logout     (para sair)",
                                        "Feche a janela ao terminar: em até 1 minuto o Brisa YT usa (ou larga) a conta.",
                                        "A senha não fica no tablet nem no servidor do Brisa YT; só os cookies da sessão."};
-            for (int k = 0; k < 5; k++) est_texto(cr, L[k], bx + 20, by + 66 + k * 26, 12.5, 0, 0, bw - 40);
-            est_cor(cr, logado ? T.ok : T.texto2, 1); est_texto(cr, conta_txt, bx + 20, by + bh - 74, 12.5, 1, 0, bw - 40);
+        double bw = W - 80, bx = 40, lw = bw - 40, lh = 19 * EST_FONTE > 26 ? 19 * EST_FONTE : 26;
+        char QL[5][6][160]; int nq[5], tot = 0;
+        for (int k = 0; k < 5; k++) {
+            if (est_mede(cr, L[k], 12.5, 0) <= lw) { snprintf(QL[k][0], 160, "%s", L[k]); nq[k] = 1; }
+            else nq[k] = est_quebra(cr, L[k], lw, 12.5, 0, QL[k], 6);
+            tot += nq[k];
         }
-        est_pilula(cr, bx + 20, by + bh - 58, 140, 42, "Fechar", "#5b7894", 0, 14); zona(bx + 20, by + bh - 62, 140, 50, 992);
+        double bh = 66 + tot * lh + 72; if (bh > H - 8) bh = H - 8;
+        double by = (H - bh) / 2;
+        est_cor(cr, "#000000", 0.35); cairo_paint(cr); zonas_limpa();
+        if (est_tlog_ok) est_tlog(cr, "⧉camada", 0, 0, 0, 0, 0, 0, 0);
+        est_cartao(cr, bx, by, bw, bh, 0);
+        est_cor(cr, T.texto, 1); est_texto(cr, logado ? "Sair da conta do YouTube" : "Entrar na conta do YouTube", bx + 20, by + 34, 16, 1, 0, bw - 40);
+        est_cor(cr, T.texto2, 1);
+        double ly = by + 66;
+        for (int k = 0; k < 5; k++) for (int i = 0; i < nq[k]; i++, ly += lh) est_texto(cr, QL[k][i], bx + 20, ly, 12.5, 0, 0, lw);
+        est_cor(cr, logado ? T.ok : T.texto2, 1); est_texto(cr, conta_txt, bx + 20, ly, 12.5, 1, 0, lw);
+        est_pilula(cr, bx + 20, ly + 14, 140, 42, "Fechar", "#5b7894", 0, 14); zona(bx + 20, ly + 10, 140, 50, 992);
     }
 }
 static void desenha(void) {
@@ -438,13 +465,14 @@ static void desenha(void) {
     double y = TOPO + 8 - rol;
     if (vista == V_INICIO) {   /* abas do início: Novidades | Meus canais | Favoritos */
         static const char *AB[3] = {"Novidades", "Meus canais", "Favoritos"};
-        for (int k = 0; k < 3; k++) { est_pilula(cr, 12 + k * 168, y, 160, 40, AB[k], T.destaque, aba_inicio != k, 14); zona(12 + k * 168, y - 4, 160, 48, 32 + k); }
+        double aw = 160, ap = 168; if (12 + 2 * ap + aw > W - 12) { aw = (W - 24 - 16) / 3.0; ap = aw + 8; }   /* F6b: retrato */
+        for (int k = 0; k < 3; k++) { est_pilula(cr, 12 + k * ap, y, aw, 40, AB[k], T.destaque, aba_inicio != k, 14); zona(12 + k * ap, y - 4, aw, 48, 32 + k); }
         y += ABAS;
     }
     if (vista == V_BUSCA) {   /* abas Vídeos | Canais */
         est_pilula(cr, 12, y, 140, 40, "Vídeos", T.destaque, aba_canais, 14); zona(12, y - 4, 140, 48, 30);
         est_pilula(cr, 160, y, 140, 40, "Canais", T.destaque, !aba_canais, 14); zona(160, y - 4, 140, 48, 31);
-        if (!aba_canais) { est_cor(cr, T.texto2, 1); est_texto(cr, ORDEM_ROT[op.ordem], W - 16, y + 26, 13, 0, 2, 0); }
+        if (!aba_canais) { est_cor(cr, T.texto2, 1); est_texto(cr, ORDEM_ROT[op.ordem], W - 16, y + 26, 13, 0, 2, W - 16 - 308); }
         y += ABAS;
     } else if (vista == V_CANAL) {
         est_cor(cr, T.texto, 1); est_texto(cr, canal_nome, 16, y + 32, 19, 1, 0, W - 250);
@@ -465,7 +493,7 @@ static void desenha(void) {
         }
         if (!nfavs) {
             est_cor(cr, T.texto2, 1);
-            est_texto(cr, "Para guardar um canal: busque, toque em Canais e depois em ☆ (ou abra o canal e toque em ☆ Favoritar).", 16, y + 20, 13, 0, 0, W - 32);
+            y += est_texto_caixa(cr, "Para guardar um canal: busque, toque em Canais e depois em ☆ (ou abra o canal e toque em ☆ Favoritar).", 16, y + 20 - 13 * EST_FONTE * 0.95, W - 32, 13, 0, 4, 0);
         }
     } else {
         for (int i = 0; i < nitens; i++) {
@@ -484,10 +512,11 @@ static void desenha(void) {
                 est_cor(cr, T.texto, 1); est_texto(cr, it->titulo, 96, y + 34, 17, 1, 0, W - 96 - 140);
                 char n[32], sub[160]; numero_curto(it->inscritos, n, sizeof n);
                 snprintf(sub, sizeof sub, "%s inscritos%s%s", n, it->handle[0] ? "  ·  " : "", it->handle);
-                est_cor(cr, T.texto2, 1); est_texto(cr, sub, 96, y + 58, 13, 0, 0, W - 96 - 140);
+                if (marcado == id && EST_FONTE > 1.05) { est_cor(cr, T.destaque, 1); est_texto(cr, "toque de novo para abrir", 96, y + 58, 11, 1, 0, W - 96 - 140); }   /* F6b: fonte grande — a dica fica no lugar do subtítulo */
+                else { est_cor(cr, T.texto2, 1); est_texto(cr, sub, 96, y + 58, 13, 0, 0, W - 96 - 140); }
                 int fav = eh_favorito(it->id);
                 botao(W - 112, y + 14, 96, 48, fav ? "★" : "☆", fav ? "#c28a1a" : "#5b7894", 500 + i);
-                if (marcado == id) { est_cor(cr, T.destaque, 1); est_texto(cr, "toque de novo para abrir", W - 130, y + 70, 11, 1, 2, 0); }
+                if (marcado == id && EST_FONTE <= 1.05) { est_cor(cr, T.destaque, 1); est_texto(cr, "toque de novo para abrir", W - 130, y + 70, 11, 1, 2, W - 130 - 96); }
                 y += lh; continue;
             }
             if (it->mini) { cairo_set_source_surface(cr, it->mini, 14, y + 3); cairo_paint(cr); }
@@ -499,24 +528,32 @@ static void desenha(void) {
             }
             if (it->dur > 0) {   /* duração no canto da miniatura */
                 char t[16]; int s = it->dur; if (s >= 3600) snprintf(t, sizeof t, "%d:%02d:%02d", s / 3600, s / 60 % 60, s % 60); else snprintf(t, sizeof t, "%d:%02d", s / 60, s % 60);
-                cairo_set_source_rgba(cr, 0, 0, 0, 0.75); est_ret(cr, 170 - 9 * strlen(t), y + 68, 9 * strlen(t) + 2, 19, 4); cairo_fill(cr);
+                double sw = 9 * strlen(t), mw2 = est_mede(cr, t, 12, 1) + 6; if (mw2 > sw) sw = mw2;   /* F6b: cresce com a fonte */
+                cairo_set_source_rgba(cr, 0, 0, 0, 0.75); est_ret(cr, 170 - sw, y + 68, sw + 2, 19, 4); cairo_fill(cr);
                 est_cor(cr, "#ffffff", 1); est_texto(cr, t, 170, y + 83, 12, 1, 2, 0);
             }
-            double tw = W - 190 - (vista == V_BUSCA ? 118 : 16);
+            int estreito = W < 640;   /* F6b: no retrato o botão do canal vira só "›" (56 px) e o título ganha a largura */
+            double cbw = estreito ? 56 : 104, tw = W - 190 - (vista == V_BUSCA ? cbw + 14 : 16);
             est_cor(cr, T.texto, 1); titulo2(it->titulo, 186, y + 26, tw, 15);
             char sub[200]; int visto = it->pos > 0 && it->dur > 0 && it->pos >= it->dur * 0.9;
             snprintf(sub, sizeof sub, "%s%s", it->canal, visto ? "  ·  ✓ assistido" : it->pos > 10 ? "  ·  continuar" : "");
-            est_cor(cr, T.texto2, 1); est_texto(cr, sub, 186, y + 80, 13, 0, 0, tw);
-            if (marcado == id) { est_cor(cr, T.destaque, 1); est_texto(cr, "toque de novo para assistir", 186 + tw, y + 80, 12, 1, 2, 0); }
-            if (vista == V_BUSCA && it->canal_id[0]) botao(W - 120, y + 24, 104, 48, "Canal ›", "#5b7894", 600 + i);
+            double dw = 0;   /* F6b: com a dica do 2º toque, o subtítulo encurta (antes os dois se sobrepunham) */
+            if (marcado == id) { est_cor(cr, T.destaque, 1); dw = est_texto(cr, "toque de novo para assistir", 186 + tw, y + 80, 12, 1, 2, tw * 0.6) + 12; }
+            est_cor(cr, T.texto2, 1); est_texto(cr, sub, 186, y + 80, 13, 0, 0, tw - dw);
+            if (vista == V_BUSCA && it->canal_id[0]) botao(W - cbw - 16, y + 24, cbw, 48, estreito ? "›" : "Canal ›", "#5b7894", 600 + i);
             y += lh;
         }
-        if (estado[0]) { est_cor(cr, T.texto2, 1); est_texto(cr, estado, W / 2, y + 40, 16, 0, 1, W - 40); y += 70; }
+        if (estado[0]) {   /* F6b: a mensagem quebra em linhas (a do "sem servidor" é comprida) */
+            est_cor(cr, T.texto2, 1);
+            if (est_mede(cr, estado, 16, 0) <= W - 40) { est_texto(cr, estado, W / 2, y + 40, 16, 0, 1, W - 40); y += 70; }
+            else y += 40 - 16 * EST_FONTE * 0.95 + est_texto_caixa(cr, estado, 20, y + 40 - 16 * EST_FONTE * 0.95, W - 40, 16, 0, 4, 1) + 30;
+        }
         else if (nitens) {   /* paginação no fim da lista */
             y += 4;
-            if (pagina > 1) botao(10, y, 200, 52, "◀ Anterior", "#5b7894", 6);
-            char pg[32]; snprintf(pg, sizeof pg, "Página %d", pagina); est_cor(cr, T.texto, 1); est_texto(cr, pg, W / 2, y + 33, 16, 1, 1, 0);
-            if (nitens >= POR_PAG) botao(W - 210, y, 200, 52, "Próxima ▶", T.destaque, 7);
+            double pbw = W >= 640 ? 200 : (W - 40) / 3.0;   /* F6b: retrato = três terços */
+            if (pagina > 1) botao(10, y, pbw, 52, "◀ Anterior", "#5b7894", 6);
+            char pg[32]; snprintf(pg, sizeof pg, "Página %d", pagina); est_cor(cr, T.texto, 1); est_texto(cr, pg, W / 2, y + 33, 16, 1, 1, W - 2 * pbw - 40);
+            if (nitens >= POR_PAG) botao(W - pbw - 10, y, pbw, 52, "Próxima ▶", T.destaque, 7);
             y += 66;
         }
     }
@@ -533,7 +570,17 @@ static void desenha(void) {
         double cw = W - x - 110;
         est_cor(cr, T.cartao, 1); est_ret(cr, x, by, cw, bh, 10); cairo_fill(cr);
         if (est_mt.tudo) est_mt_realce(cr, x + 8, by + 10, cw - 16, 28);
-        est_cor(cr, T.texto, 1); est_texto(cr, campo, x + 10, by + 31, 16, 0, 0, cw - 30);
+        {   /* F6b: campo em edição mostra o FIM do texto (onde está o cursor) no tamanho certo, com "…" no começo;
+               antes encolhia até 8 px */
+            const char *v = campo; char tmp[210];
+            if (est_mede(cr, v, 16, 0) > cw - 30) {
+                size_t i = 0;
+                while (v[i]) { i++; while (v[i] && ((unsigned char)v[i] & 0xC0) == 0x80) i++;
+                               snprintf(tmp, sizeof tmp, "…%s", v + i); if (est_mede(cr, tmp, 16, 0) <= cw - 30) break; }
+                v = tmp;
+            }
+            est_cor(cr, T.texto, 1); est_texto(cr, v, x + 10, by + 31, 16, 0, 0, cw - 30);
+        }
         est_cor(cr, T.destaque, 1); cairo_rectangle(cr, x + cw - 14, by + 12, 2, 24); cairo_fill(cr);
         zona(x, by, cw, bh, 20);
         botao(W - 104, by, 98, bh, "Buscar", T.ok, 3);
@@ -549,10 +596,10 @@ static void desenha(void) {
         icone_botao(x, by, 56, bh, "relogio", "#5b7894", 9); x += 62;
         icone_botao(x, by, 56, bh, "engrenagem", "#5b7894", 5);
     }
-    if (conf_aberta) desenha_conf();
+    if (conf_aberta) { if (est_tlog_ok) est_tlog(cr, "⧉camada", 0, 0, 0, 0, 0, 0, 0); desenha_conf(); }
     est_mt_desenha(cr, W, H);
     cairo_pop_group_to_source(cr); cairo_paint(cr);
-    cairo_surface_flush(sup); XFlush(d);
+    cairo_surface_flush(sup); if (d) XFlush(d);
 }
 
 /* ---------------------------------------------------------------- teclado no campo */
@@ -659,7 +706,49 @@ static void acao(int z) {
     }
 }
 
+/* ---------------------------------------------------------------- prévia sem X nem rede (F6b, 24/12) */
+static void it_fix(int i, char tipo, const char *tit, const char *canal, int dur, int pos, long insc) {
+    Item *it = &itens[i]; memset(it, 0, sizeof *it); it->tipo = tipo;
+    snprintf(it->id, sizeof it->id, "id%d", i); snprintf(it->titulo, sizeof it->titulo, "%s", tit); snprintf(it->canal, sizeof it->canal, "%s", canal);
+    snprintf(it->canal_id, sizeof it->canal_id, "UC%d", i); snprintf(it->handle, sizeof it->handle, "@%s", tipo == 'c' ? "canaldoexemplo" : "");
+    it->dur = dur; it->pos = pos; it->inscritos = insc;
+}
+static int previa(const char *png) {
+    const char *t = getenv("YT_TELA"), *e;
+    if (!t) t = "inicio";
+    W = (e = getenv("YT_W")) ? atoi(e) : 800; H = (e = getenv("YT_H")) ? atoi(e) : 418;
+    sup = cairo_image_surface_create(CAIRO_FORMAT_RGB24, W, H); cr = cairo_create(sup);
+    tema_carrega(); op_carrega();
+    snprintf(srv_host, sizeof srv_host, "10.0.0.5"); snprintf(srv_porta, sizeof srv_porta, "8097"); snprintf(token, sizeof token, "x");
+    snprintf(favs[0].id, 80, "UC1"); snprintf(favs[0].nome, 120, "Manual do Mundo — experiências e ciência para toda a família");
+    snprintf(favs[1].id, 80, "UC2"); snprintf(favs[1].nome, 120, "Canal Curto"); nfavs = 2;
+    it_fix(0, 'v', "Como montar um computador do zero: guia completo para iniciantes com todas as peças explicadas", "Tecnologia Fácil Brasil", 1267, 300, 0);
+    it_fix(1, 'v', "Receita de panetone caseiro", "Cozinha da Vó", 754, 754, 0);
+    it_fix(2, 'v', "Supercalifragilisticexpialidocious_versão_estendida_sem_espaços", "Canal", 3725, 0, 0);
+    it_fix(3, 'v', "Notícias do dia", "Jornal", 95, 0, 0);
+    nitens = 4; aba_inicio = 0; logado = 1; snprintf(conta_txt, sizeof conta_txt, "Conta conectada: alguem@exemplo.com");
+    if (!strcmp(t, "meus")) {
+        aba_inicio = 1; it_fix(0, 'c', "Manual do Mundo — experiências e ciência para toda a família", "", 0, 0, 17300000);
+        it_fix(1, 'c', "Canal Curto", "", 0, 0, 950); nitens = 2; marcado = 200;
+    } else if (!strcmp(t, "favs")) aba_inicio = 2;
+    else if (!strcmp(t, "favsvazio")) { aba_inicio = 2; nfavs = 0; }
+    else if (!strcmp(t, "busca")) { vista = V_BUSCA; snprintf(busca, sizeof busca, "como montar um computador gamer barato em 2026"); marcado = 101; op.ordem = 2; }
+    else if (!strcmp(t, "canal")) { vista = V_CANAL; snprintf(canal_id, sizeof canal_id, "UC1"); snprintf(canal_nome, sizeof canal_nome, "%s", favs[0].nome); pagina = 2; nitens = POR_PAG;
+        for (int i = 4; i < POR_PAG; i++) it_fix(i, 'v', "Mais um vídeo", "Manual do Mundo", 60, 0, 0); }
+    else if (!strcmp(t, "hist")) vista = V_HIST;
+    else if (!strcmp(t, "campo")) { editando = 1; snprintf(campo, sizeof campo, "receita de panetone de chocolate com frutas cristalizadas"); }
+    else if (!strcmp(t, "conf")) conf_aberta = 1;
+    else if (!strcmp(t, "conta")) conf_aberta = 2;
+    else if (!strcmp(t, "semservidor")) { nitens = 0; nfavs = 0; aba_inicio = 0; token[0] = 0; logado = 0;
+        snprintf(estado, sizeof estado, "Configure o servidor em /mnt/sd/yt.conf (servidor= e token=)"); }
+    desenha();
+    cairo_surface_write_to_png(sup, png);
+    return 0;
+}
+
 int main(void) {
+    EST_TEXTO_RESPONSIVO = 1;   /* F6b (24/12): rótulos com limite abreviam / "…" em vez de encolher */
+    if (getenv("YT_PNG")) return previa(getenv("YT_PNG"));
     if (!(d = XOpenDisplay(NULL))) return 1;
     tema_carrega();
     if (est_ja_aberto(d, "yt")) return 0;
